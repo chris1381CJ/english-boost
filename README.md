@@ -39,3 +39,13 @@ simple, sans compilation ni dépendance :
 - `data-verbes.js` — les verbes irréguliers
 - `data-vocabulaire.js` — le vocabulaire et la prononciation
 - `app.js` — routeur, moteur d'exercices, suivi de progression
+
+## Mise en ligne
+
+Le site est publié par **GitHub Pages** en mode « Deploy from a branch » :
+*Settings → Pages → Source : Deploy from a branch → Branch : `main` / `/ (root)` → Save*.
+
+Chaque `git push` sur `main` met alors le site à jour automatiquement, en une minute
+environ. Le fichier `.nojekyll` demande à GitHub de publier les fichiers tels quels.
+
+Pour un hébergement sur Azure plutôt que GitHub, voir `DEPLOIEMENT_AZURE.md`.
