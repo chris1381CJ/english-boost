@@ -15,6 +15,8 @@ avec des exercices corrigés qui expliquent *pourquoi* la réponse est fausse.
 | 97 verbes irréguliers | tableau filtrable + entraînement minuté |
 | 252 mots de vocabulaire | 12 thèmes, dont les faux-amis |
 | 1 test de positionnement | 25 questions → programme de révision personnalisé |
+| 1 dictionnaire bilingue | vocabulaire local + traduction + définitions anglaises |
+| Fiches imprimables | cours, révision, exercices, corrigés, verbes, vocabulaire |
 
 Les leçons sont classées dans l'ordre d'apprentissage, en six familles : les
 fondations (BE et HAVE, présent simple et continu, questions, négation), le passé

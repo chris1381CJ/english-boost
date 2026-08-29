@@ -438,8 +438,10 @@
       h += "</ul></div>";
     }
 
-    h += '<div class="btn-row"><a class="btn" href="#/exercices/' + l.id + '">✏️ Faire les ' +
-      (window.EXERCICES[l.id] || []).length + " exercices</a>";
+    h += '<div class="btn-row no-print"><a class="btn" href="#/exercices/' + l.id + '">✏️ Faire les ' +
+      (window.EXERCICES[l.id] || []).length + " exercices</a>" +
+      '<button class="btn btn-ghost" onclick="window.print()">🖨️ Imprimer la leçon</button>' +
+      '<a class="btn btn-ghost" href="#/fiches">📄 Fiches à imprimer</a>';
     var prev = window.LECONS[idx - 1], next = window.LECONS[idx + 1];
     if (prev) h += '<a class="btn btn-ghost" href="#/cours/' + prev.id + '">← ' + esc(prev.titre) + "</a>";
     if (next) h += '<a class="btn btn-ghost" href="#/cours/' + next.id + '">' + esc(next.titre) + " →</a>";
@@ -723,6 +725,304 @@
       '<p>Cette page n\'existe pas (ou plus). <a href="#/">Retourner à l\'accueil</a>.</p></div>';
   }
 
+  /* ------------------------------------------------ vue : dictionnaire */
+
+  function viewDictionnaire() {
+    main.innerHTML = "<h1>Dictionnaire bilingue</h1>" +
+      '<p class="lead">Tape un mot en français ou en anglais : le site cherche d\'abord dans son propre ' +
+      "vocabulaire, puis complète avec la traduction et la définition anglaise. " +
+      "Un mot déjà consulté reste consultable hors connexion.</p>" +
+      '<div class="toolbar"><input type="search" id="dicoQ" placeholder="ex. house, sortir, homework…" ' +
+      'aria-label="Mot à chercher" autocomplete="off">' +
+      '<button class="btn" id="dicoGo">Chercher</button></div>' +
+      '<div id="dicoRes"></div>' +
+      '<div class="notice" style="margin-top:1.5rem">Sources : le vocabulaire du site (hors connexion), ' +
+      "MyMemory pour la traduction et Wiktionary pour les définitions anglaises. La prononciation est " +
+      "produite par ton navigateur, sans aucune requête.</div>";
+
+    var champ = document.getElementById("dicoQ");
+    var res = document.getElementById("dicoRes");
+
+    function ligneAudio(texte, langue, libelle) {
+      if (!DICO.prononcerDispo()) return "";
+      return ' <button class="btn btn-sm btn-ghost audio" data-t="' + esc(texte) + '" data-l="' +
+        langue + '">🔊 ' + libelle + "</button>";
+    }
+
+    function afficher(r) {
+      if (!r) { res.innerHTML = ""; return; }
+      var h = '<section class="card"><h2 style="margin-top:0">' + esc(r.mot) +
+        ' <span class="badge badge-brand">' + (r.langue === "fr" ? "français" : "anglais") + "</span>" +
+        (r.depuisCache ? ' <span class="badge">depuis le cache</span>' : "") + "</h2>";
+
+      if (r.traduction) {
+        h += '<p style="font-size:1.25rem;margin:.4rem 0"><strong class="en">' +
+          esc(r.traduction.texte) + "</strong>" +
+          ligneAudio(r.traduction.texte, r.langue === "fr" ? "en-GB" : "fr-FR", "Écouter") + "</p>";
+        if (r.traduction.autres.length) {
+          h += '<p class="muted">Autres traductions rencontrées : ' +
+            r.traduction.autres.map(esc).join(" · ") + "</p>";
+        }
+      }
+
+      if (r.local.length) {
+        h += "<h3>Dans le vocabulaire du site</h3><ul class=\"vocab-list\">";
+        r.local.forEach(function (m) {
+          h += "<li><b>" + esc(m.en) + "</b><span>" + esc(m.fr) +
+            '<br><small class="muted">' + esc(m.verbe || m.theme) + "</small></span></li>";
+        });
+        h += "</ul>";
+      }
+
+      if (r.definitions) {
+        h += "<h3>Définitions en anglais" +
+          (r.motAnglais ? ' <span class="muted">(pour « ' + esc(r.motAnglais) + " »)</span>" : "") + "</h3>";
+        r.definitions.forEach(function (b) {
+          h += '<p style="margin-bottom:.3rem"><span class="badge badge-accent">' + esc(b.nature) + "</span></p><ol>";
+          b.defs.forEach(function (d) {
+            h += "<li>" + esc(d.texte) + (d.exemple ? '<br><em class="muted">' + esc(d.exemple) + "</em>" : "") + "</li>";
+          });
+          h += "</ol>";
+        });
+      }
+
+      if (!r.traduction && !r.definitions && !r.local.length) {
+        h += '<p class="muted">Aucun résultat. Vérifie l\'orthographe, ou essaie un mot plus simple.</p>';
+      }
+      if (r.erreurs.length) {
+        h += '<p class="notice" style="margin-top:1rem">Certaines sources n\'ont pas répondu : ' +
+          r.erreurs.map(esc).join(" ; ") + ". Le vocabulaire du site, lui, fonctionne toujours.</p>";
+      }
+      h += "</section>";
+      res.innerHTML = h;
+
+      Array.prototype.forEach.call(res.querySelectorAll(".audio"), function (b) {
+        b.addEventListener("click", function () {
+          DICO.prononcer(b.getAttribute("data-t"), b.getAttribute("data-l"));
+        });
+      });
+    }
+
+    function chercher() {
+      var q = champ.value.trim();
+      if (!q) return;
+      res.innerHTML = '<p class="notice">Recherche en cours…</p>';
+      /* le résultat local s'affiche tout de suite, sans attendre le réseau */
+      DICO.chercher(q).then(afficher).catch(function (e) {
+        res.innerHTML = '<p class="notice">La recherche a échoué (' + esc(e.message) +
+          "). Le vocabulaire du site reste consultable dans l'onglet Vocabulaire.</p>";
+      });
+    }
+
+    document.getElementById("dicoGo").addEventListener("click", chercher);
+    champ.addEventListener("keydown", function (e) { if (e.key === "Enter") chercher(); });
+    champ.focus();
+  }
+
+  /* -------------------------------------------------- vue : traduction */
+
+  function viewTraduction() {
+    main.innerHTML = "<h1>Traduire une phrase</h1>" +
+      '<p class="lead">Pour comprendre une phrase que tu lis, ou vérifier une tournure après l\'avoir ' +
+      "cherchée toi-même.</p>" +
+      '<div class="callout callout-piege"><span class="callout-title">⚠️ À lire avant de t\'en servir</span>' +
+      "<p>Une traduction automatique n'apprend rien si tu t'en sers pour écrire à ta place. Elle se trompe " +
+      "régulièrement sur les temps, les prépositions et les expressions — exactement les points sur lesquels " +
+      "tu es noté. Utilise-la pour <strong>vérifier</strong> après avoir cherché, jamais pour " +
+      "<strong>produire</strong> à ta place.</p></div>" +
+      '<div class="card"><div class="toolbar">' +
+      '<select id="sens" aria-label="Sens de traduction">' +
+      '<option value="fr|en">Français → Anglais</option>' +
+      '<option value="en|fr">Anglais → Français</option></select>' +
+      '<button class="btn" id="trGo">Traduire</button></div>' +
+      '<textarea id="trSrc" rows="4" style="width:100%;font:inherit;padding:.7rem .85rem;' +
+      'border:1.5px solid var(--border-strong);border-radius:11px;background:var(--surface);' +
+      'color:var(--text);resize:vertical" placeholder="Écris ta phrase ici…"></textarea>' +
+      '<div id="trRes" style="margin-top:1rem"></div></div>';
+
+    var src = document.getElementById("trSrc"), out = document.getElementById("trRes");
+
+    document.getElementById("trGo").addEventListener("click", function () {
+      var t = src.value.trim();
+      if (!t) { src.focus(); return; }
+      if (t.length > 500) { out.innerHTML = '<p class="notice">Phrase trop longue : limite-toi à 500 caractères.</p>'; return; }
+      var sens = document.getElementById("sens").value.split("|");
+      out.innerHTML = '<p class="notice">Traduction en cours…</p>';
+      DICO.traduire(t, sens[0], sens[1]).then(function (r) {
+        var langue = sens[1] === "en" ? "en-GB" : "fr-FR";
+        out.innerHTML = '<div class="callout callout-info"><span class="callout-title">Traduction</span>' +
+          '<p style="font-size:1.15rem"><strong>' + esc(r.texte) + "</strong></p>" +
+          (DICO.prononcerDispo() ? '<button class="btn btn-sm btn-ghost" id="trAudio">🔊 Écouter</button>' : "") +
+          "</div>";
+        var b = document.getElementById("trAudio");
+        if (b) b.addEventListener("click", function () { DICO.prononcer(r.texte, langue); });
+      }).catch(function (e) {
+        out.innerHTML = '<p class="notice">La traduction a échoué (' + esc(e.message) +
+          "). Réessaie dans un instant : ce service gratuit limite le nombre de requêtes par jour.</p>";
+      });
+    });
+  }
+
+  /* ------------------------------------------------------ vue : fiches */
+
+  function imprimer() { window.print(); }
+
+  function viewFiches() {
+    var h = "<h1>Fiches à imprimer</h1>" +
+      '<p class="lead">Prépare une fiche puis imprime-la, ou enregistre-la en PDF depuis la fenêtre ' +
+      "d'impression. Pratique pour réviser sans écran, ou pour glisser une fiche dans un classeur.</p>" +
+      '<div class="card no-print"><div class="toolbar">' +
+      '<select id="fLecon" aria-label="Contenu"><option value="__tout">Toutes les leçons</option>';
+    window.LECONS.forEach(function (l) {
+      h += '<option value="' + l.id + '">' + esc(l.titre) + "</option>";
+    });
+    h += '</select><select id="fType" aria-label="Type de fiche">' +
+      '<option value="revision">Fiche de révision (l\'essentiel)</option>' +
+      '<option value="cours">Le cours complet</option>' +
+      '<option value="exercices">Fiche d\'exercices (sans les réponses)</option>' +
+      '<option value="corrige">Corrigé des exercices</option>' +
+      '<option value="verbes">Table des verbes irréguliers</option>' +
+      '<option value="vocabulaire">Listes de vocabulaire</option>' +
+      "</select>" +
+      '<button class="btn" id="fGo">Préparer</button>' +
+      '<button class="btn btn-accent" id="fPrint">🖨️ Imprimer</button></div></div>' +
+      '<div id="fiche" class="fiche"></div>';
+    main.innerHTML = h;
+
+    var sel = document.getElementById("fLecon"), typ = document.getElementById("fType");
+    var zone = document.getElementById("fiche");
+
+    function entete(titre, sous) {
+      return '<div class="fiche-entete"><h2>' + esc(titre) + "</h2>" +
+        (sous ? "<p>" + esc(sous) + "</p>" : "") +
+        '<p class="fiche-src">English Boost — les bases de l\'anglais pour la 2nde</p></div>';
+    }
+
+    function ficheRevision(l) {
+      var s = entete(l.titre, l.sousTitre) + "<ul>";
+      (l.aRetenir || []).forEach(function (r) { s += "<li>" + esc(r) + "</li>"; });
+      s += "</ul>";
+      l.sections.forEach(function (sec) {
+        if (sec.type === "tableau") {
+          s += "<h3>" + esc(sec.titre) + '</h3><table class="fiche-tab"><thead><tr>';
+          sec.entetes.forEach(function (e) { s += "<th>" + e + "</th>"; });
+          s += "</tr></thead><tbody>";
+          sec.lignes.forEach(function (ln) {
+            s += "<tr>"; ln.forEach(function (c) { s += "<td>" + c + "</td>"; }); s += "</tr>";
+          });
+          s += "</tbody></table>";
+        }
+      });
+      return s;
+    }
+
+    function ficheCours(l) {
+      var s = entete(l.titre, l.sousTitre);
+      l.sections.forEach(function (sec) {
+        s += "<h3>" + esc(sec.titre) + "</h3>";
+        if (sec.type === "tableau") {
+          s += '<table class="fiche-tab"><thead><tr>';
+          sec.entetes.forEach(function (e) { s += "<th>" + e + "</th>"; });
+          s += "</tr></thead><tbody>";
+          sec.lignes.forEach(function (ln) {
+            s += "<tr>"; ln.forEach(function (c) { s += "<td>" + c + "</td>"; }); s += "</tr>";
+          });
+          s += "</tbody></table>";
+        } else if (sec.type === "exemples") {
+          s += "<ul>";
+          sec.items.forEach(function (it) {
+            s += "<li><strong>" + esc(it.en) + "</strong> — " + esc(it.fr) + "</li>";
+          });
+          s += "</ul>";
+        } else { s += sec.html; }
+      });
+      if (l.aRetenir) {
+        s += "<h3>L'essentiel à retenir</h3><ul>";
+        l.aRetenir.forEach(function (r) { s += "<li>" + esc(r) + "</li>"; });
+        s += "</ul>";
+      }
+      return s;
+    }
+
+    function enonce(q, i) {
+      var t = "<li>";
+      if (q.t === "qcm") {
+        t += esc(q.q) + "<ol type=\"a\">";
+        q.options.forEach(function (o) { t += "<li>" + esc(o) + "</li>"; });
+        t += "</ol>";
+      } else if (q.t === "trou") {
+        t += esc(q.phrase).replace("___", "……………………") +
+          (q.indice ? ' <em class="muted">(' + esc(q.indice) + ")</em>" : "");
+      } else if (q.t === "corr") {
+        t += "Corrige : <em>" + esc(q.phrase) + "</em><br>……………………………………………………";
+      } else if (q.t === "trad") {
+        t += "Traduis : " + esc(q.fr) + "<br>……………………………………………………";
+      } else if (q.t === "ordre") {
+        t += "Remets dans l'ordre : <em>" + q.mots.map(esc).join(" / ") + "</em><br>……………………………………………………";
+      }
+      return t + "</li>";
+    }
+
+    function solution(q) {
+      if (q.t === "qcm") return esc(q.options[q.sol]);
+      if (q.t === "ordre") return esc(q.sol);
+      return esc(q.sol[0]);
+    }
+
+    function ficheExos(l, avecCorrige) {
+      var liste = window.EXERCICES[l.id] || [];
+      var s = entete(l.titre, avecCorrige ? "Corrigé" : "Exercices") + "<ol>";
+      liste.forEach(function (q, i) {
+        s += avecCorrige
+          ? "<li><strong>" + solution(q) + "</strong><br><span class=\"muted\">" + q.exp + "</span></li>"
+          : enonce(q, i);
+      });
+      return s + "</ol>";
+    }
+
+    function preparer() {
+      var id = sel.value, t = typ.value, s = "";
+      if (t === "verbes") {
+        s = entete("Les verbes irréguliers", window.VERBES.length + " verbes") +
+          '<table class="fiche-tab"><thead><tr><th>Base verbale</th><th>Prétérit</th>' +
+          "<th>Participe passé</th><th>Traduction</th></tr></thead><tbody>";
+        window.VERBES.forEach(function (v) {
+          s += "<tr><td>" + esc(v[0]) + "</td><td>" + esc(v[1]) + "</td><td>" + esc(v[2]) +
+            "</td><td>" + esc(v[3]) + "</td></tr>";
+        });
+        s += "</tbody></table>";
+      } else if (t === "vocabulaire") {
+        s = entete("Vocabulaire de base", "12 thèmes");
+        window.VOCABULAIRE.forEach(function (g) {
+          s += "<h3>" + esc(g.titre) + '</h3><table class="fiche-tab"><tbody>';
+          g.mots.forEach(function (m) {
+            s += "<tr><td><strong>" + esc(m[0]) + "</strong></td><td>" + esc(m[1]) + "</td></tr>";
+          });
+          s += "</tbody></table>";
+        });
+      } else {
+        var lecons = id === "__tout" ? window.LECONS : [lessonById(id)];
+        lecons.forEach(function (l, i) {
+          if (!l) return;
+          s += '<article class="fiche-page' + (i ? " saut" : "") + '">';
+          if (t === "revision") s += ficheRevision(l);
+          else if (t === "cours") s += ficheCours(l);
+          else s += ficheExos(l, t === "corrige");
+          s += "</article>";
+        });
+      }
+      zone.innerHTML = s;
+      zone.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    document.getElementById("fGo").addEventListener("click", preparer);
+    document.getElementById("fPrint").addEventListener("click", function () {
+      if (!zone.innerHTML.trim()) preparer();
+      setTimeout(imprimer, 60);
+    });
+    preparer();
+  }
+
   /* ------------------------------------------------------------- routeur */
 
   function route() {
@@ -744,6 +1044,9 @@
     else if (parts[0] === "vocabulaire") viewVocabulaire();
     else if (parts[0] === "test") viewTest();
     else if (parts[0] === "revision") viewRevision();
+    else if (parts[0] === "dictionnaire") viewDictionnaire();
+    else if (parts[0] === "traduction") viewTraduction();
+    else if (parts[0] === "fiches") viewFiches();
     else if (parts[0] === "progression") viewProgression();
     else viewNotFound();
 
